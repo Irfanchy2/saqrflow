@@ -3,7 +3,7 @@ import { ShareSheet } from '@/components/whatsapp/share-sheet'
 import Link from 'next/link'
 import { LiveSearch } from '@/components/ui/live-search'
 import { redirect } from 'next/navigation'
-import { AlertTriangle, Banknote, BellRing, FileClock, FileMinus, History, Receipt, ScrollText, Target, Truck, Wallet } from '@/components/icons'
+import { AlertTriangle, Banknote, BarChart3, BellRing, FileClock, FileMinus, History, Receipt, ScrollText, Target, Truck, Wallet } from '@/components/icons'
 import { getCtx } from '@/lib/auth'
 import { PAGE_SIZE, flat, pageOf, sanitizeQ } from '@/lib/queries'
 import { Badge, Card, EmptyState, LinkButton, PageHeader, Pagination, Metrics, Money, StatCard, Td, Th, TableWrap } from '@/components/ui/primitives'
@@ -49,6 +49,7 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   return <>
     <PageHeader title="Sales & invoices" sub="Quotations, tax invoices, delivery notes and the payments against them."
       actions={<><SavedViews page="/invoices" />
+        <LinkButton href="/invoices/report" variant="secondary"><BarChart3 size={15} />Invoice report</LinkButton>
         <DialogButton label="Customer statement" title="Customer statement" variant="secondary" icon={<ScrollText size={15} />} wide><StatementPicker /></DialogButton>
         {edit && <LinkButton href="/invoices/previous" variant="secondary"><History size={15} />Previous invoices</LinkButton>}
         {edit && <NewSalesButtons />}</>} />

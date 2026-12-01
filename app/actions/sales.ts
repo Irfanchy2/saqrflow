@@ -152,8 +152,10 @@ export async function newSalesDoc(type: string, opts: { customerId?: string; pro
  * Saves header + lines atomically (one DB transaction, see save_sales_doc). Totals are always recomputed here.
  * - `expected`: the updated_at the editor loaded → a save over someone else's newer change is refused instead of overwriting it.
  * - once a quotation / invoice has been sent, every material change stores the previous version as a revision.
+ *   A sent quotation can instead be updated in place (`revision: false`): same number and revision, change logged.
+ *   Tax invoices always keep a revision.
  */
-export async function saveSalesDoc(id: string, input: SalesDocInput, opts: { expected?: string | null; autosave?: boolean } = {}): Promise<ActionState> {
+export async function saveSalesDoc(id: string, input: SalesDocInput, opts: { expected?: string | null; autosave?: boolean; revision?: boolean } = {}): Promise<ActionState> {
   return safe(async () => {
     const c = await getCtx(); need(c, 'records.edit')
     // the line limit is checked before validation, so an oversized list is refused without validating every line first
@@ -216,6 +218,9 @@ export async function saveSalesDoc(id: string, input: SalesDocInput, opts: { exp
       const changes = diffSnapshots(before, after)
       if (changes.length) revision = { snapshot: before, changes }
     }
+    // the person chose "update without a new revision" (quotations only): no Rev. number, but the change is still logged
+    const quiet = revision && t === 'quotation' && opts.revision === false ? revision.changes : null
+    if (quiet) revision = null
     const { data: ts, error } = await c.supabase.rpc('save_sales_doc', { p_id: id, p_head: head, p_items: lines, p_expected: opts.expected ?? null, p_revision: revision })
     if (error) {
       if (/conflict/.test(error.message)) return { error: 'Someone else saved this document after you opened it. Reload to see their changes. Your edits are still on screen.', data: { conflict: true } }
@@ -229,9 +234,10 @@ export async function saveSalesDoc(id: string, input: SalesDocInput, opts: { exp
     // a quotation from a lead that created / picked the customer links the lead to it (Lead → Customer without re-entry)
     if (customerId && cur.lead_id) await c.supabase.from('leads').update({ customer_id: customerId }).eq('id', cur.lead_id).is('customer_id', null)
     if (revision) await logEvent(c, id, 'revised', `Revision ${cur.revision + 1}: ${revision.changes.slice(0, 4).join('; ')}`)
+    else if (quiet) await logEvent(c, id, 'revised', `Updated without a new revision: ${quiet.slice(0, 4).join('; ')}`)
     const { data: ids } = await c.supabase.from('invoice_items').select('id').eq('invoice_id', id).order('position')
     done(id)
-    return { ok: true, message: revision ? `Saved as revision ${cur.revision + 1}.` : 'Saved.', data: { updatedAt: ts as string, itemIds: (ids ?? []).map(r => r.id), revision: revision ? cur.revision + 1 : cur.revision, ...(customerId ? { customerId } : {}) } }
+    return { ok: true, message: revision ? `Saved as revision ${cur.revision + 1}.` : quiet ? `Updated. No new revision (still ${cur.revision ? `Rev.${cur.revision}` : 'the original'}).` : 'Saved.', data: { updatedAt: ts as string, itemIds: (ids ?? []).map(r => r.id), revision: revision ? cur.revision + 1 : cur.revision, ...(customerId ? { customerId } : {}) } }
   })
 }
 

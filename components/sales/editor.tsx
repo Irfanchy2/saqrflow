@@ -147,13 +147,17 @@ export function SalesEditor({ doc, items: initialItems, branding, paid, customer
     }
   }, [head, items])
 
+  // sent quotation: save as a new revision (Rev.N, the old version kept) or update it in place. Remembered on this device.
+  const [newRev, setNewRev] = useState(true)
+  useEffect(() => { try { if (localStorage.getItem('sf-quote-revision') === 'off') setNewRev(false) } catch { /* private mode */ } }, [])
+  const setRevPref = (on: boolean) => { setNewRev(on); try { localStorage.setItem('sf-quote-revision', on ? 'on' : 'off') } catch { /* private mode */ } }
   const save = useCallback((then?: () => void, auto = false) => {
     if (!editable) { then?.(); return }
     const v = version.current
     const sentKeys = items.filter(i => i.description.trim()).map(i => i.key)
     startSave(async () => {
       let r: ActionState
-      try { r = await saveSalesDoc(doc.id, payload(), { expected: expected.current, autosave: auto }) }
+      try { r = await saveSalesDoc(doc.id, payload(), { expected: expected.current, autosave: auto, revision: newRev }) }
       catch { r = { error: navigator.onLine ? 'Could not reach the server. Your changes are still on screen. Save again in a moment.' : 'You are offline. Your changes are still on screen. Save again when you are back online.' } }
       if (r?.error) {
         setErrors(r.error); setFieldErr(r.fieldErrors ?? {})
@@ -171,7 +175,7 @@ export function SalesEditor({ doc, items: initialItems, branding, paid, customer
       if (head.new_customer || (r?.data?.revision ?? 0) !== (doc.revision ?? 0) || !auto) router.refresh()
       then?.()
     })
-  }, [editable, doc.id, doc.number, doc.revision, payload, items, meta.label, head.new_customer, router])
+  }, [editable, doc.id, doc.number, doc.revision, payload, items, meta.label, head.new_customer, router, newRev])
 
   // autosave drafts 4 s after the last change (debounced: one request per pause, never per keystroke). Sent documents save manually → revisions.
   useEffect(() => {
@@ -241,7 +245,7 @@ export function SalesEditor({ doc, items: initialItems, branding, paid, customer
   const err = (k: string) => fieldErr[k] ? <span role="alert" className="text-[11px] text-danger">{fieldErr[k]}</span> : null
   const openPrint = () => { void logSalesEvent(doc.id, 'printed'); window.open(`/print/sales/${doc.id}?auto=1`, '_blank') }
   const download = () => { location.href = `/api/sales/${doc.id}/pdf` }
-  const status = editable ? (saving ? 'Saving…' : dirty ? (draft ? 'Unsaved changes · autosaves in a moment' : 'Unsaved changes · Ctrl+S saves a new revision') : ago(savedAt, now) ?? 'All changes saved') : (lockedReason ?? 'Read only')
+  const status = editable ? (saving ? 'Saving…' : dirty ? (draft ? 'Unsaved changes · autosaves in a moment' : t === 'quotation' && !newRev ? 'Unsaved changes · Save updates it (no new revision)' : 'Unsaved changes · Ctrl+S saves a new revision') : ago(savedAt, now) ?? 'All changes saved') : (lockedReason ?? 'Read only')
   const termsTpl = templates.filter(x => x.kind === 'terms'), payTpl = templates.filter(x => x.kind === 'payment')
   const [payOn, setPayOn] = useState(() => !!head.paymentText.trim()), payStash = useRef('')
   const togglePay = (on: boolean) => {
@@ -286,6 +290,8 @@ export function SalesEditor({ doc, items: initialItems, branding, paid, customer
         <div className={cn(SEG, 'me-auto lg:hidden')} role="tablist" aria-label="Editor view">
           {(['edit', 'preview'] as const).map(v => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} className={cn(segItem(view === v), 'min-h-9 cursor-pointer capitalize')}>{v === 'edit' ? <PenLine size={13} /> : <Eye size={13} />}{v}</button>)}
         </div>
+        {editable && !draft && t === 'quotation' && <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px] hover:bg-surface-2" title="On: saving keeps the old version and gives the next Rev. number. Off: the quotation is updated as it is (the change is still logged)." data-new-revision>
+          <input type="checkbox" checked={newRev} onChange={e => setRevPref(e.target.checked)} />New revision</label>}
         {editable && <Button size="sm" onClick={() => save()} disabled={saving || !dirty}>{saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}Save</Button>}
         {payJump && <a href="#payment" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] font-medium hover:bg-surface-2 max-lg:hidden"><Banknote size={14} />Payment</a>}
         <Button size="sm" variant="secondary" onClick={() => (dirty ? save(openPrint) : openPrint())}><Printer size={14} /><span className="hidden sm:inline">Print</span></Button>
